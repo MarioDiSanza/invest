@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BankAccountStatus {
+  healthy
+  needs_reauth
+  disconnected
+  error
+}
+
+enum TransactionDirection {
+  inflow
+  outflow
+}
+
+enum ReferralStatus {
+  invited
+  joined
+  completed
+}
+
+enum RewardType {
+  referral_credit
+  adjustment
+}
+
+enum RewardStatus {
+  pending
+  posted
+  voided
+}
+
+model User {
+  id                    String         @id @default(uuid())
+  email                 String         @unique
+  passwordHash          String
+  firstName             String?
+  lastName              String?
+  referralCode          String         @unique
+  biometricEnabled      Boolean        @default(false)
+  mfaEnabled            Boolean        @default(false)
+  mfaChannel            String?
+  emailVerifiedAt       DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  bankAccounts          BankAccount[]
+  transactions          Transaction[]
+  budgets               Budget[]
+  savingsGoals          SavingsGoal[]
+  sentReferrals         Referral[]     @relation("Referrer")
+  receivedReferral      Referral?      @relation("ReferredUser")
+  rewardLedgerEntries   RewardLedger[]
+}
+
+model BankAccount {
+  id                   String            @id @default(uuid())
+  userId               String
+  plaidItemId          String
+  plaidAccountId       String            @unique
+  encryptedAccessToken String
+  syncCursor           String?
+  institutionName      String?
+  name                 String
+  mask                 String?
+  type                 String
+  subtype              String?
+  currentBalance       Decimal           @db.Decimal(18, 2)
+  availableBalance     Decimal?          @db.Decimal(18, 2)
+  isoCurrencyCode      String            @default("USD")
+  status               BankAccountStatus @default(healthy)
+  statusReason         String?
+  verifiedForRewardsAt DateTime?
+  lastSyncedAt         DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  user                 User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions         Transaction[]
+  referralsVerified    Referral[]        @relation("VerifiedBankAccount")
+
+  @@index([userId])
+  @@index([plaidItemId])
+  @@index([userId, status])
+}
+
+model Category {
+  id           String        @id @default(uuid())
+  name         String
+  plaidPrimary String?
+  plaidDetailed String?
+  color        String        @default("#C6A15B")
+  icon         String?
+  isSystem     Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  transactions Transaction[]
+  userTransactions Transaction[] @relation("UserCategoryOverride")
+  budgets      Budget[]
+  merchantPreferences MerchantCategoryPreference[]
+
+  @@unique([name])
+  @@unique([plaidDetailed])
+}
+
+model Transaction {
+  id                  String               @id @default(uuid())
+  userId              String
+  bankAccountId       String
+  categoryId          String?
+  userCategoryId      String?
+  plaidTransactionId  String               @unique
+  merchantName        String?
+  originalDescription String
+  plaidCategory       String?
+  plaidCategoryPrimary String?
+  plaidCategoryDetailed String?
+  amount              Decimal              @db.Decimal(18, 2)
+  direction           TransactionDirection
+  isoCurrencyCode     String               @default("USD")
+  authorizedDate      DateTime?
+  postedDate          DateTime
+  pending             Boolean              @default(false)
+  manualCategoryName  String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccount         BankAccount          @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  category            Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  userCategory        Category?            @relation("UserCategoryOverride", fields: [userCategoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, postedDate])
+  @@index([bankAccountId])
+  @@index([categoryId])
+  @@index([userCategoryId])
+  @@index([userId, merchantName])
+}
+
+model MerchantCategoryPreference {
+  id                 String   @id @default(uuid())
+  userId             String
+  merchantKey        String
+  categoryId         String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  category           Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, merchantKey])
+  @@index([categoryId])
+}
+
+model PlaidWebhookEvent {
+  id            String   @id @default(uuid())
+  eventKey      String   @unique
+  plaidItemId   String?
+  webhookType   String
+  webhookCode   String
+  processedAt   DateTime @default(now())
+  payload        Json
+
+  @@index([plaidItemId])
+}
+
+model Budget {
+  id         String   @id @default(uuid())
+  userId     String
+  categoryId String
+  month      DateTime
+  amount     Decimal  @db.Decimal(18, 2)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId, month])
+  @@index([userId, month])
+}
+
+model SavingsGoal {
+  id               String    @id @default(uuid())
+  userId           String
+  name             String
+  targetAmount     Decimal   @db.Decimal(18, 2)
+  currentAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  targetDate       DateTime?
+  // Track-only flag. Real round-up transfers require a licensed banking partner or sponsor bank integration.
+  roundUpsEnabled  Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Referral {
+  id                    String         @id @default(uuid())
+  referrerUserId        String
+  referredUserId        String?        @unique
+  referralCode          String
+  invitedEmail          String?
+  status                ReferralStatus @default(invited)
+  verifiedBankAccountId String?
+  completedAt           DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  referrer              User           @relation("Referrer", fields: [referrerUserId], references: [id], onDelete: Cascade)
+  referredUser          User?          @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: SetNull)
+  verifiedBankAccount   BankAccount?   @relation("VerifiedBankAccount", fields: [verifiedBankAccountId], references: [id], onDelete: SetNull)
+  rewardLedgerEntries   RewardLedger[]
+
+  @@index([referrerUserId])
+  @@index([referralCode])
+}
+
+model RewardLedger {
+  id          String       @id @default(uuid())
+  userId      String
+  referralId  String?
+  type        RewardType
+  status      RewardStatus @default(pending)
+  // Ledger credit only. Real payouts require compliant payout rails and licensed financial partners.
+  amount      Decimal      @db.Decimal(18, 2)
+  description String
+  postedAt    DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referral    Referral?    @relation(fields: [referralId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([referralId])
+}

@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Invest",
+    "slug": "invest-personal-finance",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "invest",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.example.invest"
+    },
+    "android": {
+      "package": "com.example.invest"
+    },
+    "plugins": [
+      "expo-local-authentication"
+    ]
+  }
+}

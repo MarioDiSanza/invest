@@ -1,4 +1,4 @@
-# Personal Finance Mobile App
+# Budgeting App
 
 Monorepo scaffold for a dark-theme personal finance app with budgeting, savings goals, Plaid-linked transaction tracking, and a referral rewards ledger.
 
